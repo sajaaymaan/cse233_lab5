@@ -1,0 +1,114 @@
+CSE233 - Operating Systems - Assignment 2
+Basic forks and C Style Development
+=========================================================
+
+PART 1: THE CODE EXAMPLES FROM LAB 5
+=========================================================
+
+Exercise 1 - process_creation.c  (fork)
+---------------------------------------
+What it does:
+  fork() asks the kernel to create a new process that is a copy of the
+  calling process. After the call, TWO processes run the same code, starting
+  at the line right after fork(). The only difference is the return value:
+    - 0        -> you are the CHILD process
+    - > 0      -> you are the PARENT process (value = child's PID)
+    - -1       -> fork failed (no child was created)
+  The program checks this value with if / else if / else and prints a message
+  from each process, using getpid() to show each process's own PID.
+
+  Sample output:
+    This is the parent process. PID: 120
+    This is the child process. PID: 121
+  The order of the two lines is decided by the scheduler, so it may vary.
+
+Exercise 2 - Starting a process in the background
+-------------------------------------------------
+  sleep 300 &
+  jobs
+  "&" tells the shell to run the command in the background so the terminal
+  stays free. "sleep 300" just waits 300 seconds. "jobs" lists the background
+  jobs of the current shell, e.g.  [1]+ Running  sleep 300 &
+
+Exercise 3 - Stopping a process
+-------------------------------
+  ps aux | grep sleep   -> lists all processes, filters the ones named sleep
+                           and shows the PID (2nd column).
+  kill <PID>            -> sends SIGTERM (signal 15), politely asking the
+                           process to terminate.
+  ps aux | grep sleep   -> run again to verify; the sleep process is gone.
+
+Exercise 4 - Pausing and resuming a process
+-------------------------------------------
+  kill -STOP <PID>  -> sends SIGSTOP; the process is frozen (state "T" in ps)
+                       but is not killed and keeps its memory.
+  kill -CONT <PID>  -> sends SIGCONT; the process continues from where it
+                       stopped (state back to "S"/"R").
+  (process_commands.sh runs Exercises 2-4 automatically.)
+
+Exercise 5 - file1.c + file2.c  (the Linker)
+--------------------------------------------
+  file1.c defines hello() which prints "Hello from file1!".
+  file2.c only DECLARES hello() ("void hello();") and calls it from main().
+  Each file is compiled separately into an object file. file2.o contains an
+  unresolved reference to hello; the linker finds the definition in file1.o
+  and connects them, producing one executable:
+      gcc file1.c file2.c -o output_program
+      ./output_program      ->  Hello from file1!
+  Task (modify a file and recompile): if file1.c is changed (e.g. the message
+  becomes "Hello from the NEW file1!"), only file1 needs recompiling, and
+  after re-linking the executable prints the new text - file2.c is untouched.
+  If hello() is removed or misspelled in file1.c, linking fails with
+  "undefined reference to `hello'" - an error from the LINKER, not the
+  compiler, because each file compiled fine on its own.
+
+Exercise 6 - simple_program.c  (the Loader)
+-------------------------------------------
+  A minimal program that prints one line with printf. It is compiled with
+  gcc and inspected with ldd. Output of "ldd simple_program" on my machine:
+      linux-vdso.so.1             (virtual kernel library for fast syscalls)
+      libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6   (the C library: printf)
+      /lib64/ld-linux-x86-64.so.2 (the dynamic loader/linker itself)
+  Task answer: the shared libraries loaded at run time are libc.so.6 (which
+  provides printf) and the dynamic loader ld-linux-x86-64.so.2, plus the
+  kernel-provided linux-vdso.so.1. Addresses differ on every run (ASLR).
+
+
+PART 2: WHAT IS THE JOB OF THE LINKER?
+=========================================================
+  When a program is built, the compiler turns each source file (.c) into its
+  own object file (.o) containing machine code, but with gaps: calls to
+  functions or variables defined in other files are left as unresolved
+  symbols. The LINKER is the tool that fills these gaps. Its jobs are:
+    1. Symbol resolution - match every use of a function/variable with its
+       single definition (e.g. the call to hello() in file2.o with the
+       definition in file1.o). If none is found: "undefined reference".
+       If two are found: "multiple definition".
+    2. Combining - merge the code, data and other sections of all object
+       files into one.
+    3. Relocation - assign final addresses to code and data and patch every
+       reference so it points to the right place.
+    4. Library linking - pull in needed code from static libraries (.a), or
+       record references to shared libraries (.so) to be resolved at load
+       time (dynamic linking).
+  Output: a single executable file (on Linux, ELF format). On Linux gcc
+  calls the linker "ld" automatically.
+
+
+PART 3: WHAT IS THE JOB OF THE LOADER?
+=========================================================
+  The LOADER is the part of the operating system that takes an executable
+  file from disk and prepares it to run in memory. When you type
+  ./output_program, the kernel (execve system call) and the dynamic loader
+  (ld-linux.so) do the following:
+    1. Read the executable's headers and check that it is a valid format.
+    2. Create the new process's address space and map the code, data and
+       BSS segments into memory.
+    3. Set up the stack (arguments, environment variables) and the heap.
+    4. Load the shared libraries the program needs (the ones ldd lists,
+       such as libc.so.6) and resolve their symbols (dynamic linking).
+    5. Jump to the program's entry point (_start), which then calls main().
+  In short: Linker = builds the executable; Loader = puts it in memory and
+  starts it. This matches the Lab 5 diagram:
+     Source -> Translator -> Object code -> Linker -> Executable
+            -> Loader -> Memory.
